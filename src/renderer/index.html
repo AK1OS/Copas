@@ -1,0 +1,916 @@
+<!doctype html>
+<html lang="id">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<meta
+			http-equiv="Content-Security-Policy"
+			content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; img-src 'self' data:; connect-src 'self'; base-uri 'none'"
+		/>
+		<title>Copas</title>
+		<link rel="stylesheet" href="styles.css" />
+		<link
+			rel="stylesheet"
+			href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github.min.css"
+		/>
+		<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+	</head>
+	<body>
+		<div class="container">
+			<div class="header">
+				<div class="controls">
+					<input
+						type="text"
+						id="searchInput"
+						class="search-input no-drag"
+						placeholder="Search snippets..."
+					/>
+					<button class="btn no-drag" id="addBtn">+ ADD</button>
+					<div class="auto-start-group no-drag">
+						<span class="auto-start-label">Auto-start:</span>
+						<label class="simple-toggle">
+							<input type="checkbox" id="autoStartToggle" />
+							<span class="toggle-switch"></span>
+						</label>
+					</div>
+					<button
+						class="btn btn-icon no-drag"
+						id="darkModeBtn"
+						onclick="toggleDark()"
+						title="Toggle Dark Mode"
+					>
+						🌙
+					</button>
+					<div class="drag-handle" title="Drag to move window">
+						⠿
+					</div>
+				</div>
+			</div>
+
+			<div class="main-body">
+				<aside class="sidebar no-drag">
+					<div class="sidebar-header">
+						<span>目录</span>
+						<button
+							class="cat-add-btn no-drag"
+							id="addCategoryBtn"
+							title="新建目录"
+						>
+							+
+						</button>
+					</div>
+					<ul class="category-list" id="categoryList"></ul>
+				</aside>
+
+				<div id="snippetsContainer">
+					<div class="empty-state">
+						<h3>No snippets yet</h3>
+						<p>Click "ADD" button to create your first snippet</p>
+					</div>
+				</div>
+			</div>
+		</div>
+
+		<!-- Context Menu -->
+		<div id="contextMenu" class="context-menu">
+			<div class="context-menu-item edit" id="contextEdit">✏️ Edit</div>
+			<div class="context-menu-item move" id="contextMove">
+				📁 移动到目录
+			</div>
+			<div class="context-menu-item delete" id="contextDelete">
+				🗑️ Delete
+			</div>
+		</div>
+
+		<!-- Move-to-category submenu, anchored next to the context menu -->
+		<div id="moveMenu" class="context-menu move-menu"></div>
+
+		<!-- Generic text prompt. Electron's renderer has no window.prompt(),
+		     so any "ask the user for a name" flow uses this instead. -->
+		<div id="promptModal" class="modal">
+			<div class="modal-content prompt-content">
+				<div class="modal-body">
+					<label class="form-label" id="promptLabel">名称</label>
+					<input type="text" id="promptInput" class="prompt-input" />
+					<div class="prompt-error" id="promptError"></div>
+				</div>
+				<div class="modal-footer">
+					<button class="btn btn-secondary no-drag" id="promptCancel">取消</button>
+					<button class="btn no-drag" id="promptOk">确定</button>
+				</div>
+			</div>
+		</div>
+
+		<!-- Modal Add/Edit Snippet -->
+		<div id="snippetModal" class="modal">
+			<div class="modal-content">
+				<div class="modal-body">
+					<form id="snippetForm">
+						<div class="form-group">
+							<label for="languageSelect" class="form-label"
+								>Language:</label
+							>
+							<select id="languageSelect" class="language-select">
+								<option value="plaintext">Plain Text</option>
+								<option value="javascript">JavaScript</option>
+								<option value="html">HTML</option>
+								<option value="css">CSS</option>
+								<option value="python">Python</option>
+								<option value="java">Java</option>
+								<option value="cpp">C++</option>
+								<option value="csharp">C#</option>
+								<option value="php">PHP</option>
+								<option value="go">Go</option>
+								<option value="rust">Rust</option>
+								<option value="typescript">TypeScript</option>
+								<option value="json">JSON</option>
+								<option value="xml">XML</option>
+								<option value="sql">SQL</option>
+								<option value="bash">Bash</option>
+								<option value="powershell">PowerShell</option>
+								<option value="yaml">YAML</option>
+								<option value="markdown">Markdown</option>
+							</select>
+						</div>
+						<div class="form-group">
+							<label for="snippetContent" class="form-label"
+								>Code:</label
+							>
+							<textarea
+								id="snippetContent"
+								required
+								placeholder="Paste your code or text snippet here..."
+							></textarea>
+						</div>
+						<div class="form-group">
+							<label for="snippetCategory" class="form-label"
+								>Category:</label
+							>
+							<select id="snippetCategory" class="language-select">
+								<option value="">Uncategorized</option>
+							</select>
+						</div>
+						<div class="form-group">
+							<label for="snippetNote" class="form-label"
+								>Note (optional):</label
+							>
+							<input
+								type="text"
+								id="snippetNote"
+								placeholder="What is this for?"
+							/>
+						</div>
+					</form>
+				</div>
+				<div class="modal-footer">
+					<button
+						class="btn btn-secondary no-drag"
+						id="cancelSnippetBtn"
+					>
+						CANCEL
+					</button>
+					<button class="btn no-drag" id="saveSnippetBtn">
+						SAVE
+					</button>
+				</div>
+			</div>
+		</div>
+
+		<script>
+			let snippets = [];
+			let filteredSnippets = [];
+			let categories = [];
+			// The app opens on "常用命令" by default.
+			let currentCategory = '__all__';
+			let currentEditId = null;
+			let contextMenuSnippetId = null;
+
+			function loadSnippets() {
+				const saved = localStorage.getItem('snippets');
+				if (saved) {
+					try {
+						snippets = JSON.parse(saved) || [];
+					} catch {
+						snippets = [];
+					}
+				}
+				const savedCategories = localStorage.getItem('categories');
+				if (savedCategories) {
+					try {
+						categories = JSON.parse(savedCategories) || [];
+					} catch {
+						categories = [];
+					}
+				}
+				filteredSnippets = [...snippets];
+			}
+
+			function saveToStorage() {
+				localStorage.setItem('snippets', JSON.stringify(snippets));
+			}
+
+			function saveCategories() {
+				localStorage.setItem('categories', JSON.stringify(categories));
+			}
+
+			function generateId() {
+				return (
+					Date.now().toString(36) +
+					Math.random().toString(36).slice(2)
+				);
+			}
+
+			function generateTitle(content) {
+				const firstLine = content.split('\n')[0].trim();
+				if (firstLine.length > 0)
+					return firstLine.length > 50
+						? firstLine.substring(0, 50) + '...'
+						: firstLine;
+				return content.length > 50
+					? content.substring(0, 50) + '...'
+					: content;
+			}
+
+			// ---- Categories ----
+
+			function uncategorizedName() {
+				return '未分类';
+			}
+
+			// Built-in views + user categories, each with a live count.
+			// "__all__" is shown as 常用命令 and is the default landing view.
+			function categoryEntries() {
+				const uncategorized = snippets.filter(
+					(s) => !s.category || !categories.includes(s.category)
+				).length;
+				const entries = [
+					{ id: '__all__', name: '常用命令', count: snippets.length },
+					{
+						id: '__uncategorized__',
+						name: uncategorizedName(),
+						count: uncategorized,
+					},
+				];
+				categories.forEach((name) => {
+					entries.push({
+						id: name,
+						name,
+						count: snippets.filter((s) => s.category === name).length,
+					});
+				});
+				return entries;
+			}
+
+			function renderCategories() {
+				const list = document.getElementById('categoryList');
+				if (!list) return;
+				list.innerHTML = categoryEntries()
+					.map(
+						(e) => `
+					<li class="category-item${
+						e.id === currentCategory ? ' active' : ''
+					}" data-cat="${escapeHtml(e.id)}" title="${escapeHtml(e.name)}">
+						<span class="cat-name">${escapeHtml(e.name)}</span>
+						<span class="cat-count">${e.count}</span>
+					</li>`
+					)
+					.join('');
+			}
+
+			function selectCategory(id) {
+				currentCategory = id;
+				renderCategories();
+				filterSnippets(document.getElementById('searchInput').value);
+			}
+
+			// Electron's renderer has no window.prompt(), so ask through a modal.
+			// Resolves with the entered text, or null if cancelled.
+			let promptResolve = null;
+			function askText(label, defaultValue, validate) {
+				return new Promise((resolve) => {
+					promptResolve = resolve;
+					document.getElementById('promptLabel').textContent = label;
+					const input = document.getElementById('promptInput');
+					input.value = defaultValue || '';
+					document.getElementById('promptError').textContent = '';
+					document.getElementById('promptModal')._validate = validate || null;
+					const modal = document.getElementById('promptModal');
+					modal.style.display = 'block';
+					modal.classList.add('show');
+					setTimeout(() => {
+						input.focus();
+						input.select();
+					}, 50);
+				});
+			}
+
+			function closePrompt(value) {
+				const modal = document.getElementById('promptModal');
+				modal.style.display = 'none';
+				modal.classList.remove('show');
+				const resolve = promptResolve;
+				promptResolve = null;
+				if (resolve) resolve(value);
+			}
+
+			function confirmPrompt() {
+				const modal = document.getElementById('promptModal');
+				const value = document.getElementById('promptInput').value.trim();
+				const validate = modal._validate;
+				const error = validate ? validate(value) : '';
+				if (error) {
+					document.getElementById('promptError').textContent = error;
+					return;
+				}
+				closePrompt(value);
+			}
+
+			async function addCategory() {
+				const name = await askText('目录名称：', '', (v) => {
+					if (!v) return '请输入目录名称';
+					if (v === uncategorizedName()) return '该名称已被占用';
+					if (categories.includes(v)) return '目录已存在';
+					return '';
+				});
+				if (!name) return;
+				categories.push(name);
+				saveCategories();
+				renderCategories();
+				renderCategoryOptions();
+				selectCategory(name);
+			}
+
+			function renderCategoryOptions() {
+				const select = document.getElementById('snippetCategory');
+				if (!select) return;
+				// "Uncategorized" stays first; keep the currently chosen value if possible.
+				const previous = select.value;
+				select.innerHTML =
+					'<option value="">Uncategorized</option>' +
+					categories
+						.map(
+							(c) =>
+								`<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`
+						)
+						.join('');
+				if (previous && categories.includes(previous)) {
+					select.value = previous;
+				}
+			}
+
+			// A snippet belongs to the current view when it sits in that category.
+			function snippetInCategory(snippet, categoryId) {
+				if (categoryId === '__all__') return true;
+				const sorted = snippet.category && categories.includes(snippet.category);
+				if (categoryId === '__uncategorized__') return !sorted;
+				return snippet.category === categoryId;
+			}
+
+			function openAddModal() {
+				currentEditId = null;
+				document.getElementById('snippetContent').value = '';
+				document.getElementById('snippetNote').value = '';
+				document.getElementById('languageSelect').value = 'plaintext';
+				renderCategoryOptions();
+				// Pre-select the directory the user is currently viewing.
+				const select = document.getElementById('snippetCategory');
+				select.value =
+					categories.includes(currentCategory) ? currentCategory : '';
+				const modal = document.getElementById('snippetModal');
+				modal.style.display = 'block';
+				modal.classList.add('show');
+				setTimeout(
+					() => document.getElementById('snippetContent').focus(),
+					50
+				);
+			}
+
+			function openEditModal(id) {
+				const snippet = snippets.find((s) => s.id === id);
+				if (!snippet) return;
+				currentEditId = id;
+				document.getElementById('snippetContent').value =
+					snippet.content;
+				document.getElementById('snippetNote').value =
+					snippet.note || '';
+				document.getElementById('languageSelect').value =
+					snippet.language || 'plaintext';
+				renderCategoryOptions();
+				document.getElementById('snippetCategory').value =
+					snippet.category || '';
+				const modal = document.getElementById('snippetModal');
+				modal.style.display = 'block';
+				modal.classList.add('show');
+				setTimeout(
+					() => document.getElementById('snippetContent').focus(),
+					50
+				);
+			}
+
+			function closeModal() {
+				const modal = document.getElementById('snippetModal');
+				modal.style.display = 'none';
+				modal.classList.remove('show');
+				currentEditId = null;
+			}
+
+			function saveSnippet() {
+				const content = document
+					.getElementById('snippetContent')
+					.value.trim();
+				const language =
+					document.getElementById('languageSelect').value;
+				const note = document
+					.getElementById('snippetNote')
+					.value.trim();
+				const category =
+					document.getElementById('snippetCategory').value;
+				if (!content) return;
+
+				const title = generateTitle(content);
+
+				if (currentEditId) {
+					const index = snippets.findIndex(
+						(s) => s.id === currentEditId
+					);
+					if (index !== -1) {
+						snippets[index] = {
+							...snippets[index],
+							title,
+							content,
+							note,
+							language,
+							category,
+							updatedAt: new Date().toISOString(),
+						};
+					}
+				} else {
+					const newSnippet = {
+						id: generateId(),
+						title,
+						content,
+						note,
+						language,
+						category,
+						createdAt: new Date().toISOString(),
+						updatedAt: new Date().toISOString(),
+					};
+					snippets.unshift(newSnippet);
+				}
+
+				saveToStorage();
+				closeModal();
+				renderCategories();
+				filterSnippets(document.getElementById('searchInput').value);
+			}
+
+			function deleteSnippet(id) {
+				snippets = snippets.filter((s) => s.id !== id);
+				saveToStorage();
+				filterSnippets(document.getElementById('searchInput').value);
+			}
+
+			async function copySnippet(content, cardElement) {
+				try {
+					await navigator.clipboard.writeText(content);
+					cardElement.classList.add('copied');
+					setTimeout(
+						() => cardElement.classList.remove('copied'),
+						200
+					);
+				} catch (err) {
+					console.error('Failed to copy: ', err);
+				}
+			}
+
+			function showContextMenu(event, snippetId) {
+				event.preventDefault();
+				contextMenuSnippetId = snippetId;
+
+				// Nested menus are pointless here: a snippet lives in exactly one
+				// directory, so move it directly from the submenu.
+				hideMoveMenu();
+
+				// The menu is position:fixed, so it must be placed with viewport
+				// coordinates (clientX/clientY). pageX/pageY include the scroll
+				// offset and would push the menu off-screen once the list scrolls.
+				const contextMenu = document.getElementById('contextMenu');
+				contextMenu.style.display = 'block';
+				contextMenu.style.left = event.clientX + 'px';
+				contextMenu.style.top = event.clientY + 'px';
+
+				// Keep it inside the window.
+				const rect = contextMenu.getBoundingClientRect();
+				if (rect.right > window.innerWidth) {
+					contextMenu.style.left =
+						Math.max(0, window.innerWidth - rect.width) + 'px';
+				}
+				if (rect.bottom > window.innerHeight) {
+					contextMenu.style.top =
+						Math.max(0, window.innerHeight - rect.height) + 'px';
+				}
+
+				setTimeout(() => {
+					document.addEventListener('click', hideContextMenu, {
+						once: true,
+					});
+				}, 10);
+			}
+
+			function hideContextMenu() {
+				document.getElementById('contextMenu').style.display = 'none';
+				hideMoveMenu();
+				contextMenuSnippetId = null;
+			}
+
+			// Build the move-to-directory list from the real categories.
+			function openMoveMenu() {
+				const snippet = snippets.find((s) => s.id === contextMenuSnippetId);
+				if (!snippet) return;
+
+				const menu = document.getElementById('moveMenu');
+				const current = snippet.category || '';
+				const items = [{ id: '', name: '未分类' }].concat(
+					categories.map((c) => ({ id: c, name: c }))
+				);
+
+				menu.innerHTML = items
+					.map((item) => {
+						const checked = item.id === current ? ' ✓' : '';
+						const disabled = item.id === current ? ' disabled' : '';
+						return `<div class="move-item${disabled}"
+							data-move="${escapeHtml(item.id)}">${escapeHtml(item.name)}${checked}</div>`;
+					})
+					.join('');
+
+				// Anchored to the context menu's on-screen box (fixed positioning),
+				// and flipped to the left side if it would overflow the window.
+				const anchor = document.getElementById('contextMenu');
+				const box = anchor.getBoundingClientRect();
+				menu.style.display = 'block';
+				menu.style.top = box.top + 'px';
+				const width = menu.getBoundingClientRect().width;
+				const rightSide = box.right + width;
+				menu.style.left =
+					(rightSide > window.innerWidth
+						? Math.max(0, box.left - width)
+						: box.right) + 'px';
+				const height = menu.getBoundingClientRect().height;
+				if (box.top + height > window.innerHeight) {
+					menu.style.top =
+						Math.max(0, window.innerHeight - height) + 'px';
+				}
+			}
+
+			function hideMoveMenu() {
+				const menu = document.getElementById('moveMenu');
+				if (menu) menu.style.display = 'none';
+			}
+
+			function moveSnippetTo(categoryId) {
+				const snippet = snippets.find((s) => s.id === contextMenuSnippetId);
+				if (!snippet) return;
+				snippet.category = categoryId;
+				snippet.updatedAt = new Date().toISOString();
+				saveToStorage();
+				renderCategories();
+				renderCategoryOptions();
+				hideContextMenu();
+				filterSnippets(document.getElementById('searchInput').value);
+			}
+
+			function contextEdit() {
+				if (contextMenuSnippetId) {
+					openEditModal(contextMenuSnippetId);
+					hideContextMenu();
+				}
+			}
+
+			function contextDelete() {
+				if (contextMenuSnippetId) {
+					deleteSnippet(contextMenuSnippetId);
+					hideContextMenu();
+				}
+			}
+
+			function filterSnippets(searchTerm) {
+				// Sidebar directory first, then the search term on top of it.
+				let scoped = snippets.filter((s) =>
+					snippetInCategory(s, currentCategory)
+				);
+				if (searchTerm.trim()) {
+					const term = searchTerm.toLowerCase();
+					scoped = scoped.filter(
+						(snippet) =>
+							snippet.title.toLowerCase().includes(term) ||
+							snippet.content.toLowerCase().includes(term) ||
+							(snippet.note || '')
+								.toLowerCase()
+								.includes(term)
+					);
+				}
+				filteredSnippets = scoped;
+				renderSnippets();
+			}
+
+			function renderSnippets() {
+				const container = document.getElementById('snippetsContainer');
+
+				if (filteredSnippets.length === 0) {
+					const searchTerm = document
+						.getElementById('searchInput')
+						.value.trim();
+					if (searchTerm) {
+						container.innerHTML = `
+                        <div class="empty-state">
+                            <h3>No results found</h3>
+                            <p>No snippets found matching "${escapeHtml(searchTerm)}"</p>
+                        </div>`;
+					} else {
+						container.innerHTML = `
+                        <div class="empty-state">
+                            <h3>No snippets yet</h3>
+                            <p>Click "ADD" button to create your first snippet</p>
+                        </div>`;
+					}
+					return;
+				}
+
+				const html = `
+                <div class="snippets-grid">
+                    ${filteredSnippets
+						.map((snippet) => {
+							const preview = snippet.content;
+							const language = snippet.language || 'plaintext';
+							const languageLabel =
+								language !== 'plaintext'
+									? language.toUpperCase()
+									: '';
+							return `
+                            <div class="snippet-card" data-id="${snippet.id}" style="cursor: pointer;" title="Click to copy">
+                                <div class="snippet-content">
+                                    <pre><code class="language-${language}">${escapeHtml(preview)}</code></pre>
+                                </div>
+                                ${
+									snippet.note
+										? `<div class="snippet-note">${escapeHtml(snippet.note)}</div>`
+										: ''
+								}
+                            </div>`;
+						})
+						.join('')}
+                </div>`;
+
+				container.innerHTML = html;
+
+				// Click/right-click are handled by delegation in the DOMContentLoaded
+				// block. Content is looked up from storage by data-id rather than being
+				// inlined into an attribute, which broke on quotes in the snippet.
+
+				// Apply syntax highlighting
+				container.querySelectorAll('pre code').forEach((block) => {
+					hljs.highlightElement(block);
+				});
+			}
+
+			function escapeHtml(text) {
+				const div = document.createElement('div');
+				div.textContent = text;
+				return div.innerHTML;
+			}
+
+			// Dark mode toggle - SIMPLE HEADER ICON
+			function toggleDark() {
+				var body = document.body;
+				var btn = document.getElementById('darkModeBtn');
+
+				if (body.classList.contains('dark-mode')) {
+					// Matikan dark mode
+					body.classList.remove('dark-mode');
+					btn.textContent = '🌙';
+					localStorage.setItem('theme', 'light');
+				} else {
+					// Aktifkan dark mode
+					body.classList.add('dark-mode');
+					btn.textContent = '☀️';
+					localStorage.setItem('theme', 'dark');
+				}
+			}
+
+			// Load theme saat page load
+			function loadTheme() {
+				var theme = localStorage.getItem('theme');
+				var btn = document.getElementById('darkModeBtn');
+				if (theme === 'dark') {
+					document.body.classList.add('dark-mode');
+					btn.textContent = '☀️';
+				} else {
+					btn.textContent = '🌙';
+				}
+			}
+
+			// Auto-start functionality
+			async function toggleAutoStart() {
+				try {
+					const checkbox = document.getElementById('autoStartToggle');
+					const newStatus = checkbox.checked;
+
+					const result =
+						await window.electronAPI?.setAutoStart(newStatus);
+					if (result?.success) {
+						// Status sudah updated di checkbox, tidak perlu update lagi
+					} else {
+						// Revert checkbox jika gagal
+						checkbox.checked = !newStatus;
+						console.error(
+							'Failed to set auto-start:',
+							result?.error
+						);
+					}
+				} catch (error) {
+					// Revert checkbox jika error
+					const checkbox = document.getElementById('autoStartToggle');
+					checkbox.checked = !checkbox.checked;
+					console.error('Auto-start toggle error:', error);
+				}
+			}
+
+			function updateAutoStartToggle(isEnabled) {
+				const checkbox = document.getElementById('autoStartToggle');
+				if (checkbox) {
+					checkbox.checked = isEnabled;
+				}
+			}
+
+			async function loadAutoStartStatus() {
+				try {
+					if (window.electronAPI?.getAutoStart) {
+						const status = await window.electronAPI.getAutoStart();
+						updateAutoStartToggle(status?.value || false);
+					}
+				} catch (error) {
+					console.error('Failed to load auto-start status:', error);
+				}
+			}
+
+			// Load settings and setup
+			document.addEventListener('DOMContentLoaded', () => {
+				loadSnippets();
+				renderCategories();
+				renderCategoryOptions();
+				renderSnippets();
+
+				// Sidebar: switch directory / create a new one
+				document
+					.getElementById('categoryList')
+					?.addEventListener('click', (e) => {
+						const item = e.target.closest('.category-item');
+						if (!item) return;
+						selectCategory(item.dataset.cat);
+					});
+				document
+					.getElementById('addCategoryBtn')
+					?.addEventListener('click', addCategory);
+
+				// Load theme yang sudah disimpan
+				loadTheme();
+
+				// Load auto-start status
+				loadAutoStartStatus();
+
+				// Initialize highlight.js
+				if (typeof hljs !== 'undefined') {
+					hljs.highlightAll();
+				}
+
+				// Search
+				document
+					.getElementById('searchInput')
+					?.addEventListener('input', (e) => {
+						filterSnippets(e.target.value);
+					});
+
+				// Modal events
+				document
+					.getElementById('snippetModal')
+					?.addEventListener('click', (e) => {
+						if (e.target === e.currentTarget) closeModal();
+					});
+
+				// Close modal with Escape key
+				document.addEventListener('keydown', (e) => {
+					if (e.key === 'Escape') {
+						if (
+							document.getElementById('snippetModal').style
+								.display === 'block'
+						) {
+							closeModal();
+						}
+					}
+				});
+
+				// Button events
+				document
+					.getElementById('addBtn')
+					?.addEventListener('click', openAddModal);
+				document
+					.getElementById('cancelSnippetBtn')
+					?.addEventListener('click', closeModal);
+				document
+					.getElementById('saveSnippetBtn')
+					?.addEventListener('click', saveSnippet);
+
+				// Auto-start toggle event
+				document
+					.getElementById('autoStartToggle')
+					?.addEventListener('change', toggleAutoStart);
+
+				// Language select event (ensure it always works)
+				const languageSelect =
+					document.getElementById('languageSelect');
+				if (languageSelect) {
+					languageSelect.addEventListener('mousedown', (e) => {
+						e.stopPropagation();
+					});
+					languageSelect.addEventListener('click', (e) => {
+						e.stopPropagation();
+					});
+				}
+
+				// Snippet card click / right-click (delegated: cards are re-rendered)
+				document
+					.getElementById('snippetsContainer')
+					?.addEventListener('click', (e) => {
+						const card = e.target.closest('.snippet-card');
+						if (!card) return;
+						const snippet = snippets.find(
+							(s) => s.id === card.dataset.id
+						);
+						if (snippet) copySnippet(snippet.content, card);
+					});
+				document
+					.getElementById('snippetsContainer')
+					?.addEventListener('contextmenu', (e) => {
+						const card = e.target.closest('.snippet-card');
+						if (!card) return;
+						showContextMenu(e, card.dataset.id);
+					});
+
+				// Context menu events
+				document
+					.getElementById('contextEdit')
+					?.addEventListener('click', contextEdit);
+				document
+					.getElementById('contextDelete')
+					?.addEventListener('click', contextDelete);
+
+				// "Move to directory": open the list, then pick a target.
+				const contextMove = document.getElementById('contextMove');
+				if (contextMove) {
+					// The global click handler hides the menu; keep this one alive
+					// so the move list can be opened from it.
+					contextMove.addEventListener('click', (e) => {
+						e.stopPropagation();
+						openMoveMenu();
+					});
+				}
+				const moveMenu = document.getElementById('moveMenu');
+				if (moveMenu) {
+					moveMenu.addEventListener('click', (e) => {
+						const item = e.target.closest('.move-item');
+						if (!item || item.hasAttribute('disabled')) return;
+						e.stopPropagation();
+						moveSnippetTo(item.dataset.move);
+					});
+				}
+
+				// Prompt modal: OK / Cancel / Enter / Escape / backdrop click
+				document
+					.getElementById('promptOk')
+					?.addEventListener('click', confirmPrompt);
+				document
+					.getElementById('promptCancel')
+					?.addEventListener('click', () => closePrompt(null));
+				document
+					.getElementById('promptInput')
+					?.addEventListener('keydown', (e) => {
+						if (e.key === 'Enter') {
+							e.preventDefault();
+							confirmPrompt();
+						} else if (e.key === 'Escape') {
+							e.preventDefault();
+							closePrompt(null);
+						}
+					});
+				document
+					.getElementById('promptModal')
+					?.addEventListener('click', (e) => {
+						if (e.target === e.currentTarget) closePrompt(null);
+					});
+
+				// Hide context menu when clicking outside
+				document.addEventListener('click', hideContextMenu);
+			});
+		</script>
+	</body>
+</html>
