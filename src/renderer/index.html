@@ -101,6 +101,24 @@
 			</div>
 		</div>
 
+		<!-- Destructive confirmation (deleting a directory removes its snippets). -->
+		<div id="confirmModal" class="modal">
+			<div class="modal-content prompt-content">
+				<div class="modal-body">
+					<div class="confirm-title" id="confirmTitle">确认删除</div>
+					<div class="confirm-text" id="confirmText"></div>
+				</div>
+				<div class="modal-footer">
+					<button class="btn btn-secondary no-drag" id="confirmCancel">
+						取消
+					</button>
+					<button class="btn btn-danger no-drag" id="confirmOk">
+						删除
+					</button>
+				</div>
+			</div>
+		</div>
+
 		<!-- Modal Add/Edit Snippet -->
 		<div id="snippetModal" class="modal">
 			<div class="modal-content">
@@ -265,15 +283,23 @@
 				const list = document.getElementById('categoryList');
 				if (!list) return;
 				list.innerHTML = categoryEntries()
-					.map(
-						(e) => `
+					.map((e) => {
+						// Only user-created directories can be deleted.
+						const deletable =
+							e.id !== '__all__' && e.id !== '__uncategorized__';
+						return `
 					<li class="category-item${
 						e.id === currentCategory ? ' active' : ''
 					}" data-cat="${escapeHtml(e.id)}" title="${escapeHtml(e.name)}">
 						<span class="cat-name">${escapeHtml(e.name)}</span>
 						<span class="cat-count">${e.count}</span>
-					</li>`
-					)
+						${
+							deletable
+								? `<span class="cat-delete" data-del="${escapeHtml(e.id)}" title="删除目录">✕</span>`
+								: ''
+						}
+					</li>`;
+					})
 					.join('');
 			}
 
@@ -323,6 +349,55 @@
 					return;
 				}
 				closePrompt(value);
+			}
+
+			// Destructive confirmation. Resolves true when the user confirms.
+			let confirmResolve = null;
+			function askConfirm(title, text) {
+				return new Promise((resolve) => {
+					confirmResolve = resolve;
+					document.getElementById('confirmTitle').textContent = title;
+					document.getElementById('confirmText').textContent = text;
+					const modal = document.getElementById('confirmModal');
+					modal.style.display = 'block';
+					modal.classList.add('show');
+					setTimeout(
+						() => document.getElementById('confirmCancel').focus(),
+						50
+					);
+				});
+			}
+
+			function closeConfirm(result) {
+				const modal = document.getElementById('confirmModal');
+				modal.style.display = 'none';
+				modal.classList.remove('show');
+				const resolve = confirmResolve;
+				confirmResolve = null;
+				if (resolve) resolve(result);
+			}
+
+			// Deleting a directory also deletes every snippet inside it, so the
+			// snippet count is spelled out before the user commits.
+			async function deleteCategory(name) {
+				if (!categories.includes(name)) return;
+				const affected = snippets.filter((s) => s.category === name).length;
+				const detail =
+					affected > 0
+						? `目录「${name}」及其中的 ${affected} 条命令将一并删除，无法恢复。`
+						: `目录「${name}」将被删除。`;
+				const ok = await askConfirm('删除目录', detail);
+				if (!ok) return;
+
+				categories = categories.filter((c) => c !== name);
+				saveCategories();
+				snippets = snippets.filter((s) => s.category !== name);
+				saveToStorage();
+
+				if (currentCategory === name) currentCategory = '__all__';
+				renderCategories();
+				renderCategoryOptions();
+				filterSnippets(document.getElementById('searchInput').value);
 			}
 
 			async function addCategory() {
@@ -764,6 +839,13 @@
 				document
 					.getElementById('categoryList')
 					?.addEventListener('click', (e) => {
+						// The ✕ lives inside the row; handle it before switching.
+						const del = e.target.closest('.cat-delete');
+						if (del) {
+							e.stopPropagation();
+							deleteCategory(del.dataset.del);
+							return;
+						}
 						const item = e.target.closest('.category-item');
 						if (!item) return;
 						selectCategory(item.dataset.cat);
@@ -907,6 +989,30 @@
 					?.addEventListener('click', (e) => {
 						if (e.target === e.currentTarget) closePrompt(null);
 					});
+
+				// Confirm modal: OK / Cancel / Escape / backdrop click
+				document
+					.getElementById('confirmOk')
+					?.addEventListener('click', () => closeConfirm(true));
+				document
+					.getElementById('confirmCancel')
+					?.addEventListener('click', () => closeConfirm(false));
+				document
+					.getElementById('confirmModal')
+					?.addEventListener('click', (e) => {
+						if (e.target === e.currentTarget) closeConfirm(false);
+					});
+				document.addEventListener('keydown', (e) => {
+					const modal = document.getElementById('confirmModal');
+					if (
+						e.key === 'Escape' &&
+						modal &&
+						modal.style.display === 'block'
+					) {
+						e.preventDefault();
+						closeConfirm(false);
+					}
+				});
 
 				// Hide context menu when clicking outside
 				document.addEventListener('click', hideContextMenu);

@@ -108,6 +108,89 @@ body {
 	opacity: 0.6;
 }
 
+/* Per-row delete affordance; hidden until the row is hovered or active so the
+   sidebar stays quiet, and always visible on the active row for discoverability. */
+.cat-delete {
+	flex: 0 0 auto;
+	width: 16px;
+	text-align: center;
+	font-size: 11px;
+	line-height: 1;
+	color: #bbb;
+	cursor: pointer;
+	border-radius: 3px;
+	opacity: 0;
+	transition: opacity 0.15s ease;
+}
+
+.category-item:hover .cat-delete,
+.category-item.active .cat-delete {
+	opacity: 1;
+}
+
+.cat-delete:hover {
+	background-color: #ffdede;
+	color: #c62828;
+}
+
+.dark-mode .cat-delete {
+	color: #666;
+}
+
+.dark-mode .cat-delete:hover {
+	background-color: #4a2d2d;
+	color: #ff6b6b;
+}
+
+/* Destructive action button */
+.btn-danger {
+	background-color: #d32f2f;
+	border-color: #d32f2f;
+	color: #ffffff;
+}
+
+.btn-danger:hover {
+	background-color: #ffffff;
+	border-color: #d32f2f;
+	color: #d32f2f;
+}
+
+.dark-mode .btn-danger {
+	background-color: #b71c1c;
+	border-color: #b71c1c;
+	color: #ffffff;
+}
+
+.dark-mode .btn-danger:hover {
+	background-color: #1a1a1a;
+	border-color: #b71c1c;
+	color: #ff6b6b;
+}
+
+/* Confirmation dialog */
+.confirm-title {
+	font-size: 15px;
+	font-weight: 600;
+	margin-bottom: 8px;
+	color: #111;
+}
+
+.confirm-text {
+	font-size: 13px;
+	line-height: 1.5;
+	color: #666;
+	/* Long directory names should wrap rather than stretch the dialog */
+	overflow-wrap: anywhere;
+}
+
+.dark-mode .confirm-title {
+	color: #e0e0e0;
+}
+
+.dark-mode .confirm-text {
+	color: #aaa;
+}
+
 #snippetsContainer {
 	flex: 1 1 auto;
 	min-width: 0;
