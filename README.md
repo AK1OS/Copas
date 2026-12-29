@@ -43,3 +43,35 @@ npm start
 
 数据存在本地 `localStorage`，Windows 下的位置是
 `C:\Users\<用户名>\AppData\Roaming\Copas`。
+
+## 数据备份与恢复
+
+`data/snippets.json` 是代码片段 + 目录的备份（共 103 条，17 个目录）。
+数据放在 `localStorage` 里，不在仓库里，所以本地数据丢失时按下面的方法恢复。
+
+### 恢复
+
+1. 启动 dev 模式（会自动打开 DevTools 控制台）：
+
+   ```bash
+   npm run dev
+   ```
+
+2. 在 DevTools 的 Console 里粘贴 `data/restore-console.js` 的全部内容，回车。
+3. 页面会自动刷新，数据就回来了。
+
+> 也可以在 Copas 窗口按 `Ctrl+Shift+I` 打开 DevTools 再粘贴
+> （DevTools 默认是停靠的，切到 Console 标签即可）。
+
+### 重新备份（数据有更新后）
+
+`data/snippets.json` 的内容来自运行时的 `localStorage`。要重新导出：
+
+1. 打开 DevTools 控制台，执行：
+
+   ```js
+   copy(localStorage.getItem('snippets'))
+   ```
+
+   然后粘贴到 `data/snippets.json`（默认就是一整段 JSON，不需要格式化）。
+
